@@ -1,0 +1,321 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Firebase Filterable Table</title>
+
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            background-color: #f4f7f6;
+            color: #333;
+            margin: 0;
+            padding: 20px;
+        }
+
+        .container {
+            max-width: 800px;
+            margin: 0 auto;
+            background-color: #ffffff;
+            padding: 30px;
+            border-radius: 8px;
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.05);
+        }
+
+        h2 {
+            border-bottom: 2px solid #eee;
+            padding-bottom: 10px;
+            color: #1a73e8;
+        }
+
+        /* Form Styles */
+        #add-item-form {
+            margin-bottom: 20px;
+        }
+
+        .form-group {
+            margin-bottom: 15px;
+        }
+
+        .form-group label {
+            display: block;
+            margin-bottom: 5px;
+            font-weight: 600;
+        }
+
+        input[type="text"] {
+            width: 100%;
+            padding: 10px;
+            border: 1px solid #ddd;
+            border-radius: 4px;
+            box-sizing: border-box; /* Ensures padding doesn't affect width */
+        }
+
+        button[type="submit"] {
+            background-color: #1a73e8;
+            color: white;
+            padding: 10px 15px;
+            border: none;
+            border-radius: 4px;
+            font-size: 16px;
+            cursor: pointer;
+            transition: background-color 0.3s ease;
+        }
+
+        button[type="submit"]:hover {
+            background-color: #1558b0;
+        }
+
+        /* Filter Input */
+        #search-input {
+            width: 100%;
+            padding: 10px;
+            margin-bottom: 20px;
+            border: 1px solid #ddd;
+            border-radius: 4px;
+            box-sizing: border-box;
+            font-size: 16px;
+        }
+
+        /* Table Styles */
+        #data-table {
+            width: 100%;
+            border-collapse: collapse;
+        }
+
+        #data-table th,
+        #data-table td {
+            border: 1px solid #ddd;
+            padding: 12px;
+            text-align: left;
+        }
+
+        #data-table th {
+            background-color: #f9f9f9;
+            font-weight: 700;
+        }
+
+        #data-table tbody tr:nth-child(even) {
+            background-color: #fdfdfd;
+        }
+
+        #data-table tbody tr:hover {
+            background-color: #f1f1f1;
+        }
+    </style>
+</head>
+<body>
+
+    <div class="container">
+        <form id="add-item-form">
+            <h2>Add New Item</h2>
+            <div class="form-group">
+                <label for="item-name">Name:</label>
+                <input type="text" id="item-name" placeholder="e.g., Apple" required>
+            </div>
+            <div class="form-group">
+                <label for="item-category">Category:</label>
+                <input type="text" id="item-category" placeholder="e.g., Fruit" required>
+            </div>
+            <div class="form-group">
+                <label for="item-type">Type:</label>
+                <input type="text" id="item-type" placeholder="e.g., Produce" required>
+            </div>
+            <button type="submit">Add Item</button>
+        </form>
+
+        <hr>
+
+        <h2>Item List</h2>
+        <input type="text" id="search-input" placeholder="Search by name, category, or type...">
+
+        <table id="data-table">
+            <thead>
+                <tr>
+                    <th>Name</th>
+                    <th>Category</th>
+                    <th>Type</th>
+                </tr>
+            </thead>
+            <tbody id="table-body">
+                </tbody>
+        </table>
+    </div>
+
+    <script type="module">
+        // Import the functions you need from the SDKs you need
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/9.22.0/firebase-app.js";
+        import { getAnalytics } from "https://www.gstatic.com/firebasejs/9.22.0/firebase-analytics.js";
+        // We must ADD the SDKs for Firestore, which we will use
+        import { 
+            getFirestore, 
+            collection, 
+            addDoc, 
+            getDocs 
+        } from "https://www.gstatic.com/firebasejs/9.22.0/firebase-firestore.js";
+
+        // Your web app's Firebase configuration
+   const firebaseConfig = {
+
+  apiKey: "AIzaSyCC_BgPOBHcCWf0GbsSzKzK1IA2OWwsM-0",
+
+  authDomain: "practice222-48081.firebaseapp.com",
+
+  projectId: "practice222-48081",
+
+  storageBucket: "practice222-48081.firebasestorage.app",
+
+  messagingSenderId: "800034694319",
+
+  appId: "1:800034694319:web:04d0384e02c1cf889ee05a",
+
+  measurementId: "G-4NBPHRSF40"
+
+};
+
+        // Initialize Firebase
+        const app = initializeApp(firebaseConfig);
+        const analytics = getAnalytics(app);
+        const db = getFirestore(app); // Initialize Cloud Firestore
+
+        // Create a reference to our "items" collection
+        const itemsCollection = collection(db, "items");
+
+        // --- STATE ---
+        // This array will hold all data fetched from Firestore.
+        // We filter this local array to avoid constant database reads.
+        let allData = [];
+
+        // --- DOM REFERENCES ---
+        const tableBody = document.getElementById("table-body");
+        const searchInput = document.getElementById("search-input");
+        const addItemForm = document.getElementById("add-item-form");
+
+        // --- FUNCTIONS ---
+
+        /**
+         * Renders an array of data objects into the table.
+         * (DOM Manipulation)
+         * @param {Array} data - The array of items to render.
+         */
+        function renderTable(data) {
+            // Clear all existing rows
+            tableBody.innerHTML = ""; 
+
+            if (data.length === 0) {
+                tableBody.innerHTML = '<tr><td colspan="3">No items found.</td></tr>';
+                return;
+            }
+
+            // Loop through the data and create a <tr> for each item
+            data.forEach(item => {
+                const row = document.createElement("tr");
+                
+                row.innerHTML = `
+                    <td>${item.name}</td>
+                    <td>${item.category}</td>
+                    <td>${item.type}</td>
+                `;
+                
+                tableBody.appendChild(row);
+            });
+        }
+
+        /**
+         * Fetches all documents from the "items" collection in Firestore,
+         * stores them in the 'allData' array, and renders the table.
+         */
+        async function fetchAndRenderData() {
+            try {
+                const querySnapshot = await getDocs(itemsCollection);
+                
+                // Map the Firestore documents to a simple array
+                allData = querySnapshot.docs.map(doc => ({
+                    id: doc.id,
+                    ...doc.data()
+                }));
+
+                // Render the full table with the fetched data
+                renderTable(allData);
+                
+            } catch (error) {
+                console.error("Error fetching documents: ", error);
+                tableBody.innerHTML = '<tr><td colspan="3">Error loading data.</td></tr>';
+            }
+        }
+
+        /**
+         * Handles the filter/search logic.
+         * (Event Handling & Array Filtering)
+         */
+        function handleFilter() {
+            const searchTerm = searchInput.value.toLowerCase();
+
+            // Use the .filter() method to create a new array
+            const filteredData = allData.filter(item => {
+                // Check if the search term is in any of the fields
+                const nameMatch = item.name.toLowerCase().includes(searchTerm);
+                const categoryMatch = item.category.toLowerCase().includes(searchTerm);
+                const typeMatch = item.type.toLowerCase().includes(searchTerm);
+
+                // Return true if any field matches
+                return nameMatch || categoryMatch || typeMatch;
+            });
+
+            // Re-render the table with only the filtered data
+            renderTable(filteredData);
+        }
+
+        /**
+         * Handles the form submission to add a new item.
+         * (Event Handling & Firebase Write)
+         * @param {Event} event - The form submit event.
+         */
+        async function handleAddItem(event) {
+            // Prevent the default form refresh
+            event.preventDefault(); 
+
+            const name = document.getElementById("item-name").value;
+            const category = document.getElementById("item-category").value;
+            const type = document.getElementById("item-type").value;
+
+            try {
+                // Add a new document to the "items" collection
+                const docRef = await addDoc(itemsCollection, {
+                    name: name,
+                    category: category,
+                    type: type
+                });
+
+                console.log("Document written with ID: ", docRef.id);
+
+                // Clear the form fields
+                addItemForm.reset();
+
+                // Refresh the table data to show the new item
+                fetchAndRenderData();
+
+            } catch (error) {
+                console.error("Error adding document: ", error);
+            }
+        }
+
+        // --- EVENT LISTENERS ---
+
+        // Wait for the DOM to be fully loaded before running our code
+        document.addEventListener("DOMContentLoaded", () => {
+            // 1. Fetch and display the initial data
+            fetchAndRenderData();
+
+            // 2. Add listener for the search/filter input
+            // We use 'input' to filter dynamically as the user types
+            searchInput.addEventListener("input", handleFilter);
+
+            // 3. Add listener for the form submission
+            addItemForm.addEventListener("submit", handleAddItem);
+        });
+    </script>
+
+</body>
+</html>
